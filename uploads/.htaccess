@@ -1,0 +1,2 @@
+# Uploaded files are served only through the app (docs/file.php), never directly.
+Require all denied

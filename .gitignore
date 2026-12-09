@@ -1,0 +1,13 @@
+# Local / generated
+uploads/*
+!uploads/.gitkeep
+!uploads/.htaccess
+*.log
+.env
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+tools/agent-memory/node_modules/
+tools/agent-memory/data/
+tools/agent-memory/package-lock.json

@@ -1,0 +1,25 @@
+<?php
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_permission('transport.view');
+$pdo = db(); $id = input_int($_GET, 'id'); $s = $pdo->prepare('SELECT v.*, pa.name AS haulier FROM vehicles v LEFT JOIN partners pa ON pa.id = v.partner_id WHERE v.id = :i'); $s->execute([':i' => $id]); $v = $s->fetch();
+if (!$v) { flash('error', 'Vehicle not found.'); redirect('/transport/vehicles.php'); }
+$mon = date('Y-m', strtotime(app_today()));
+$trips = $pdo->prepare("SELECT t.*, s.job_no, d.name AS driver FROM transport_jobs t LEFT JOIN shipments s ON s.id = t.shipment_id LEFT JOIN drivers d ON d.id = t.driver_id WHERE t.vehicle_id = :v ORDER BY t.scheduled_at DESC LIMIT 25"); $trips->execute([':v' => $id]); $trips = $trips->fetchAll();
+$exps = $pdo->prepare('SELECT * FROM vehicle_expenses WHERE vehicle_id = :v ORDER BY expense_date DESC, id DESC LIMIT 20'); $exps->execute([':v' => $id]); $exps = $exps->fetchAll();
+$maint = $pdo->prepare('SELECT * FROM vehicle_maintenance WHERE vehicle_id = :v ORDER BY service_date DESC LIMIT 15'); $maint->execute([':v' => $id]); $maint = $maint->fetchAll();
+$st = $pdo->prepare("SELECT COALESCE(SUM(amount),0) c, COALESCE(SUM(litres),0) l FROM vehicle_expenses WHERE vehicle_id = :v AND DATE_FORMAT(expense_date, '%Y-%m') = :m"); $st->execute([':v' => $id, ':m' => $mon]); $cost = $st->fetch();
+$tm = $pdo->prepare("SELECT COUNT(*) n, COALESCE(SUM(distance_km),0) km FROM transport_jobs WHERE vehicle_id = :v AND status = 'delivered' AND DATE_FORMAT(delivered_at, '%Y-%m') = :m"); $tm->execute([':v' => $id, ':m' => $mon]); $tm = $tm->fetch();
+$pageTitle = $v['reg_no'];
+require __DIR__ . '/../includes/header.php';
+page_header($v['reg_no'], e($v['vehicle_type'] . ' · ' . $v['make_model']) . ' · ' . status_badge($v['status']), '', [['Vehicles', '/transport/vehicles.php'], [$v['reg_no'], null]]);
+nav_transport();
+?>
+<div class="stat-strip"><div><div class="sl">Trips this month</div><div class="sv"><?= (int) $tm['n'] ?></div></div><div><div class="sl">Distance this month</div><div class="sv"><?= number_format($tm['km']) ?> km</div></div><div><div class="sl">Running cost this month</div><div class="sv"><?= format_money_short($cost['c']) ?></div></div><div><div class="sl">Fuel this month</div><div class="sv"><?= number_format($cost['l'], 1) ?> L</div></div><div><div class="sl">Odometer</div><div class="sv"><?= number_format($v['odometer']) ?> km</div></div></div>
+<div class="layout-2-1"><div class="grid-gap">
+  <div class="card flush"><div class="card-head"><h3>Trip history</h3></div><div class="table-wrap"><table class="data-table"><tbody><?php foreach ($trips as $t): ?><tr><td><a class="link mono" href="<?= e(app_url('/transport/trip_view.php?id=' . $t['id'])) ?>"><?= e($t['trip_no']) ?></a><div class="cell-sub"><?= e($t['job_no']) ?></div></td><td class="text-secondary"><?= e(mb_strimwidth((string) $t['delivery_address'], 0, 40, '…')) ?></td><td><?= e($t['driver']) ?></td><td><?= e(fmt_date($t['scheduled_at'])) ?></td><td><?= status_badge($t['status']) ?></td></tr><?php endforeach; ?></tbody></table><?php if (!$trips) echo empty_state('truck', 'No trips yet'); ?></div></div>
+  <div class="card flush"><div class="card-head"><h3>Fuel & running costs</h3></div><div class="table-wrap"><table class="data-table"><tbody><?php foreach ($exps as $x): ?><tr><td><?= e(fmt_date($x['expense_date'])) ?></td><td><?= e(ucfirst($x['expense_type'])) ?></td><td class="text-secondary"><?= e($x['description']) ?></td><td class="num"><?= $x['litres'] ? e($x['litres']) . ' L' : '' ?></td><td class="num"><?= format_money($x['amount']) ?></td></tr><?php endforeach; ?></tbody></table><?php if (!$exps) echo '<div class="empty-state"><div class="hint">No expenses.</div></div>'; ?></div></div>
+</div><div class="grid-gap">
+  <div class="card"><h3 class="mb-3">Details</h3><dl class="kv"><dt>Ownership</dt><dd><?= $v['ownership'] === 'own' ? 'Own fleet' : e($v['haulier'] ?: 'Third-party') ?></dd><dt>Capacity</dt><dd><?= number_format((float) $v['capacity_kg']) ?> kg · <?= (float) $v['capacity_cbm'] ?> CBM</dd><dt>Insurance</dt><dd><?= e($v['insurance_no']) ?> · <?= e(fmt_date($v['insurance_expiry'])) ?></dd><dt>Revenue licence</dt><dd><?= e(fmt_date($v['licence_expiry'])) ?></dd><dt>Emission test</dt><dd><?= e(fmt_date($v['emission_expiry'])) ?></dd></dl></div>
+  <div class="card flush"><div class="card-head"><h3>Maintenance</h3><?= btn_link('/transport/maintenance.php?vehicle=' . $id, 'Manage', 'wrench', 'btn btn-secondary btn-sm') ?></div><div class="table-wrap"><table class="data-table"><tbody><?php foreach ($maint as $m): ?><tr><td><?= e(fmt_date($m['service_date'])) ?></td><td><?= e($m['service_type']) ?><div class="cell-sub"><?= e($m['workshop']) ?></div></td><td class="num"><?= format_money($m['cost']) ?></td></tr><?php endforeach; ?></tbody></table><?php if (!$maint) echo '<div class="empty-state"><div class="hint">No maintenance records.</div></div>'; ?></div></div>
+</div></div>
+<?php require __DIR__ . '/../includes/footer.php'; ?>

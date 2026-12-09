@@ -1,0 +1,19 @@
+<?php
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_login();
+require_once __DIR__ . '/../includes/print.php';
+$pdo = db(); $id = input_int($_GET, 'id'); $u = current_user();
+$s = $pdo->prepare('SELECT i.*, c.name AS customer, c.address, c.billing_address, c.tax_no, s.job_no, s.cargo_desc, s.house_doc_no, s.master_doc_no, po.name AS o, pd.name AS d FROM invoices i JOIN customers c ON c.id = i.customer_id LEFT JOIN shipments s ON s.id = i.shipment_id LEFT JOIN ports po ON po.id = s.origin_port_id LEFT JOIN ports pd ON pd.id = s.dest_port_id WHERE i.id = :i'); $s->execute([':i' => $id]); $i = $s->fetch();
+if (!$i) { http_response_code(404); exit('Not found.'); }
+if ($u['role'] === 'customer') { if ((int) $i['customer_id'] !== (int) $u['customer_id'] || $i['status'] === 'draft') deny_access(); $back = '/portal/invoices.php'; } else { require_permission('invoices.view'); $back = '/finance/invoice_view.php?id=' . $id; }
+$ls = $pdo->prepare('SELECT * FROM invoice_lines WHERE invoice_id = :i ORDER BY id'); $ls->execute([':i' => $id]); $lines = $ls->fetchAll();
+doc_start('Invoice', $i['invoice_no'], $i['tax'] > 0 ? 'Tax Invoice' : 'Invoice', ['Date' => fmt_date($i['invoice_date']), 'Due' => fmt_date($i['due_date']), 'Currency' => $i['currency']], $back);
+if ($i['status'] === 'draft') echo '<div class="doc-watermark">DRAFT</div>'; if ($i['status'] === 'void') echo '<div class="doc-watermark">VOID</div>'; if ($i['status'] === 'paid') echo '<div class="doc-watermark" style="color:rgba(31,143,90,.12)">PAID</div>';
+?>
+<div class="doc-meta"><div class="box"><h4>Bill to</h4><strong><?= e($i['customer']) ?></strong><br><?= e($i['billing_address'] ?: $i['address']) ?><?= $i['tax_no'] ? '<br>' . e(setting('tax_name', 'VAT')) . ' no: ' . e($i['tax_no']) : '' ?></div>
+  <div class="box"><h4>Shipment</h4><?php if ($i['job_no']): ?>Job: <strong><?= e($i['job_no']) ?></strong><br><?= e(($i['o'] ?? '') . ' → ' . ($i['d'] ?? '')) ?><br><?= e($i['cargo_desc']) ?><?= $i['house_doc_no'] ? '<br>B/L / AWB: ' . e($i['house_doc_no']) : '' ?><?php else: ?>—<?php endif; ?></div></div>
+<table class="doc-table"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th><th class="r">Tax</th></tr></thead><tbody><?php foreach ($lines as $l): ?><tr><td><?= e($l['description']) ?></td><td class="r"><?= rtrim(rtrim(number_format($l['qty'], 3), '0'), '.') ?></td><td class="r"><?= number_format($l['unit_price'], 2) ?></td><td class="r"><?= number_format($l['amount'], 2) ?></td><td class="r"><?= $l['tax_rate'] > 0 ? (float) $l['tax_rate'] . '%' : '—' ?></td></tr><?php endforeach; ?></tbody></table>
+<div class="doc-totals"><div><span>Subtotal</span><span><?= number_format($i['subtotal'], 2) ?></span></div><div><span><?= e(setting('tax_name', 'VAT')) ?></span><span><?= number_format($i['tax'], 2) ?></span></div><div class="grand"><span>Total <?= e($i['currency']) ?></span><span><?= number_format($i['total'], 2) ?></span></div><?php if ($i['paid'] > 0 || $i['credited'] > 0): ?><div><span>Paid / credited</span><span>- <?= number_format($i['paid'] + $i['credited'], 2) ?></span></div><div class="strong"><span>Balance due</span><span><?= number_format(invoice_outstanding($i), 2) ?></span></div><?php endif; ?></div>
+<?php if ($i['notes']): ?><p style="font-size:12px"><?= nl2br(e($i['notes'])) ?></p><?php endif; ?>
+<div class="doc-meta mt-3"><div class="box"><h4>Payment details</h4><span style="white-space:pre-line"><?= e(setting('bank_details')) ?></span></div><div class="box"><h4>Terms</h4><?= nl2br(e(setting('default_terms'))) ?><br>Exchange rate used: 1 <?= e($i['currency']) ?> = <?= rtrim(rtrim(number_format($i['exchange_rate'], 4), '0'), '.') ?> <?= e(base_currency()) ?></div></div>
+<?php doc_end('Thank you for your business.'); ?>
